@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply VPN configuration from main
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+WorkingDirectory=/var/lib/vpn-release
+Environment="GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/var/lib/vpn-release/github.hosts -o IdentitiesOnly=yes -i /root/.ssh/vpn-read"
+UMask=0077
+ExecStart=/usr/bin/python3 /usr/local/sbin/vpn-release
+TimeoutStartSec=180

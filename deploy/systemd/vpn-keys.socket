@@ -1,0 +1,11 @@
+[Unit]
+Description=VPN key management socket
+[Socket]
+ListenStream=/run/vpn-keys.sock
+SocketUser=root
+SocketGroup=vpn-bot
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+[Install]
+WantedBy=sockets.target

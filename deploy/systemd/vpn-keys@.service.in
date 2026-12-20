@@ -1,0 +1,23 @@
+[Unit]
+Description=VPN key operation
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/vpn-bot/manager.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+RuntimeMaxSec=45
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/root/{{UNIT_NAME}} /var/lib/vpn-usage /var/lib/vpn-profiles
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+LimitCORE=0
+LogLevelMax=warning

@@ -1,0 +1,13 @@
+table inet {{UNIT_NAME}}
+flush table inet {{UNIT_NAME}}
+table inet {{UNIT_NAME}} {
+ chain output {
+  type filter hook output priority -10; policy accept;
+  ip daddr 127.0.0.1 tcp dport 10085 meta skuid != 0 reject
+ }
+ chain input {
+  type filter hook input priority -10; policy accept;
+  tcp dport 443 ip saddr != {{ENTRY_IP}} drop
+  tcp dport 443 meta nfproto ipv6 drop
+ }
+}

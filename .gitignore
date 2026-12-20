@@ -1,0 +1,12 @@
+txt
+profiles/
+.venv/
+*.pdf
+*.pem
+*.key
+__pycache__/
+check_h2.py
+.env*
+
+local.json
+*.local

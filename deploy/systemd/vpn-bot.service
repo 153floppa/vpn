@@ -1,0 +1,27 @@
+[Unit]
+Description=Private VPN Telegram interface
+After=network-online.target vpn-keys.socket
+Requires=vpn-keys.socket
+Wants=network-online.target
+[Service]
+User=vpn-bot
+Group=vpn-bot
+LoadCredential=telegram.json:/etc/vpn-bot/telegram.json
+ExecStart=/usr/bin/python3 -I /opt/vpn-bot/telegram.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitCORE=0
+UMask=0077
+[Install]
+WantedBy=multi-user.target

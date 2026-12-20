@@ -1,0 +1,13 @@
+[Unit]
+After=network-online.target {{UNIT_NAME}}.service
+[Service]
+DynamicUser=yes
+SupplementaryGroups=vpn-profiles
+StateDirectory={{UNIT_NAME}}-web
+Environment=HOME=/var/lib/{{UNIT_NAME}}-web
+ExecStart=/opt/{{UNIT_NAME}}/caddy run --config /opt/{{UNIT_NAME}}/Caddyfile --adapter caddyfile
+Restart=on-failure
+ProtectHome=true
+ProtectSystem=strict
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=Check VPN main every two minutes
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=2min
+RandomizedDelaySec=15s
+[Install]
+WantedBy=timers.target

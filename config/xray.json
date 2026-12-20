@@ -1,0 +1,79 @@
+{
+  "log": {
+    "access": "none",
+    "error": "none",
+    "loglevel": "none",
+    "dnsLog": false
+  },
+  "inbounds": [
+    {
+      "port": 443,
+      "listen": "0.0.0.0",
+      "protocol": "vless",
+      "settings": {
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "target": "127.0.0.1:9443",
+          "serverNames": [
+            "{{SERVER_NAME}}",
+            "{{ALT_NAME}}"
+          ]
+        }
+      },
+      "tag": "entry"
+    }
+  ],
+  "outbounds": [
+    {
+      "protocol": "freedom",
+      "settings": {
+        "domainStrategy": "ForceIPv4"
+      }
+    },
+    {
+      "protocol": "blackhole",
+      "tag": "deny"
+    }
+  ],
+  "routing": {
+    "domainStrategy": "IPOnDemand",
+    "rules": [
+      {
+        "type": "field",
+        "ip": [
+          "geoip:private",
+          "{{EXIT_IP}}/32"
+        ],
+        "outboundTag": "deny"
+      }
+    ]
+  },
+  "stats": {},
+  "api": {
+    "tag": "stats",
+    "listen": "127.0.0.1:10085",
+    "services": [
+      "StatsService",
+      "HandlerService"
+    ]
+  },
+  "policy": {
+    "levels": {
+      "0": {
+        "statsUserUplink": true,
+        "statsUserDownlink": true
+      }
+    }
+  },
+  "dns": {
+    "servers": [
+      "https+local://1.1.1.1/dns-query",
+      "https+local://1.0.0.1/dns-query"
+    ],
+    "queryStrategy": "UseIPv4"
+  }
+}

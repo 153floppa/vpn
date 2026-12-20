@@ -1,0 +1,10 @@
+[Unit]
+Description=Aggregate byte counters
+[Service]
+Type=oneshot
+StateDirectory=vpn-usage
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 /usr/local/sbin/usage.py --quiet
+ProtectHome=true
+ProtectSystem=strict
+NoNewPrivileges=true

@@ -28,6 +28,7 @@
    Profile-Title Dmitr_kalita
    Profile-Web-Page-Url https://github.com/153floppa/vpn
    Profile-Update-Interval 12
+   Routing "{{HAPP_ROUTING}}"
   }
   file_server
  }

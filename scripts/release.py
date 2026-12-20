@@ -1,5 +1,6 @@
 """Installed locally on each node. Never execute code from the fetched tree."""
 
+import base64
 import fcntl
 import ipaddress
 import json
@@ -15,6 +16,19 @@ else:
     from siteconfig import render, settings
 
 
+def happ_header(raw):
+    profile = json.loads(raw)
+    if (
+        profile.get("GlobalProxy") != "true"
+        or profile.get("DomainStrategy") != "IPIfNonMatch"
+        or profile.get("DirectIp") != ["geoip:ru"]
+        or not profile.get("DirectSites")
+    ):
+        raise ValueError("Invalid smart routing defaults")
+    payload = json.dumps(profile, ensure_ascii=False, separators=(",", ":")).encode()
+    return "happ://routing/onadd/" + base64.b64encode(payload).decode("ascii")
+
+
 def config_reader(git, revision, values):
     # Select one layout per signed revision. Never mix old and new files.
     entries = run(*git, "ls-tree", "--name-only", revision).splitlines()
@@ -24,6 +38,10 @@ def config_reader(git, revision, values):
         if name not in ("xray.json", "relay.json", "Caddyfile"):
             raise ValueError("Unexpected configuration file")
         data = run(*git, "show", f"{revision}:{prefix}{name}")
+        if name == "Caddyfile" and b"{{HAPP_ROUTING}}" in data:
+            routing = run(*git, "show", f"{revision}:{prefix}happ.json")
+            values_with_routing = {**values, "HAPP_ROUTING": happ_header(routing)}
+            return render(data, values_with_routing)
         return render(data, values)
 
     return read

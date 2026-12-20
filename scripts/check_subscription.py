@@ -13,7 +13,8 @@ from email.parser import BytesParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from siteconfig import PROFILES, settings
+from release import happ_header
+from siteconfig import CONFIG, PROFILES, settings
 
 REMOTE = """cd /opt/vpn-bot && runuser -u vpn-bot -- python3 -c 'import json,sys,telegram; print(json.dumps(telegram.manager(**json.load(sys.stdin))))'"""
 
@@ -65,7 +66,8 @@ def check(host):
             raise ValueError("Invalid subscription URL")
         headers, body = fetch(url.path, 200)
         if (
-            headers.get("Profile-Title") != "Dmitr_kalita"
+            headers.get("Routing") != happ_header((CONFIG / "happ.json").read_bytes())
+            or headers.get("Profile-Title") != "Dmitr_kalita"
             or headers.get("Profile-Web-Page-Url") != "https://github.com/153floppa/vpn"
         ):
             raise ValueError("Unexpected Happ metadata")

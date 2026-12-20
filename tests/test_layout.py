@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from scripts.release import config_reader
+from scripts.release import config_reader, happ_header
 from scripts.siteconfig import CONFIG, render
 
 
@@ -24,6 +24,7 @@ class LayoutTests(unittest.TestCase):
 
     def test_templates(self):
         values = {
+            "HAPP_ROUTING": happ_header((CONFIG / "happ.json").read_bytes()),
             "SERVER_NAME": "example.org",
             "ALT_NAME": "example.net",
             "EXIT_IP": "192.0.2.1",

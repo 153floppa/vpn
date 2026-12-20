@@ -6,11 +6,13 @@ import json
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 from email.parser import BytesParser
+from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -60,6 +62,15 @@ def fetch(path, expected, agent="Happ"):
 
 
 def check(host):
+    site = settings()
+    addresses = {
+        ip_address(info[4][0])
+        for info in socket.getaddrinfo(
+            site["ENTRY_HOST"], 8443, type=socket.SOCK_STREAM
+        )
+    }
+    if addresses != {ip_address(site["ENTRY_IP"]), ip_address(site["ENTRY_V6"])}:
+        raise ValueError("Check entry A and AAAA records before testing")
     PROFILES.mkdir(mode=0o700, exist_ok=True)
     key = request(host, "create", name="QA-" + secrets.token_hex(6))["key"]
     try:
@@ -82,9 +93,9 @@ def check(host):
         if (
             len(content.splitlines()) != 1
             or profile.scheme != "vless"
-            or profile.hostname != settings()["ENTRY_V6"]
+            or profile.hostname != settings()["ENTRY_HOST"]
         ):
-            raise ValueError("Expected one IPv6 profile")
+            raise ValueError("Expected one domain profile")
         for agent in (
             "HiddifyNext/2",
             "Karing/1",
@@ -100,8 +111,10 @@ def check(host):
             if agent.startswith("Hiddify"):
                 if payload != body:
                     raise ValueError("Unexpected Hiddify subscription")
-            elif profile.username.encode() not in payload or not payload.endswith(
-                "MATCH,Основной\n".encode()
+            elif (
+                profile.hostname.encode() not in payload
+                or profile.username.encode() not in payload
+                or not payload.endswith("MATCH,Основной\n".encode())
             ):
                 raise ValueError("Unexpected YAML profile")
         fetch(url.path + ".yaml", 404)

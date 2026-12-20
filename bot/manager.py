@@ -62,7 +62,7 @@ def link(site, inbound, client):
         .decode()
         .rstrip("=")
     )
-    host = "[" + site["ENTRY_V6"] + "]"
+    host = site["ENTRY_HOST"]
     return (
         f"vless://{client['id']}@{host}:8443?encryption=none&security=reality&type=tcp"
         f"&sni={site['SERVER_NAME']}&fp=chrome&pbk={public}&sid={reality['shortIds'][0]}"

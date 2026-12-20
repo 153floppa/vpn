@@ -39,6 +39,12 @@ class SubscriptionTests(unittest.TestCase):
             self.assertEqual(manager.publish(site, {}, client), url)
             self.assertNotEqual(path, manager.profile_path({"id": "another"}))
 
+    def test_domain_profile(self):
+        domain = URI.replace("[2001:db8::1]", "entry.example.org")
+        data = manager.clash_profile(domain).decode()
+        self.assertIn('"server": "entry.example.org"', data)
+        self.assertIn('"servername": "example.org"', data)
+
     def test_metadata(self):
         text = (CONFIG / "Caddyfile").read_text()
         self.assertIn("Profile-Title Dmitr_kalita", text)

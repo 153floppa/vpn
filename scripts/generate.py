@@ -22,7 +22,7 @@ clients = []
 for name in ("Mac", "Phone", "Tablet", "Laptop"):
     uid = str(uuid.uuid4())
     clients.append({"id": uid, "flow": "xtls-rprx-vision", "email": name})
-    uri = f"vless://{uid}@[{site['ENTRY_V6']}]:8443?encryption=none&security=reality&type=tcp&sni={site['SERVER_NAME']}&fp=chrome&pbk={public}&sid={sid}&flow=xtls-rprx-vision#Dmitr_kalita"
+    uri = f"vless://{uid}@{site['ENTRY_HOST']}:8443?encryption=none&security=reality&type=tcp&sni={site['SERVER_NAME']}&fp=chrome&pbk={public}&sid={sid}&flow=xtls-rprx-vision#Dmitr_kalita"
     (folder / f"{name}.txt").write_text(uri + "\n")
     qrcode.make(uri).save(folder / f"{name}.png")
 

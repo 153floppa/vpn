@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import time
 from email.parser import BytesParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -28,7 +29,8 @@ def request(host, op, **args):
     return json.loads(raw)
 
 
-def fetch(path, expected):
+def fetch(path, expected, agent="Happ"):
+    start = time.monotonic()
     url = f"https://{settings()['SERVER_NAME']}{path}"
     raw = subprocess.check_output(
         [
@@ -40,6 +42,8 @@ def fetch(path, expected):
             "12",
             "--max-filesize",
             "16384",
+            "-A",
+            agent,
             "-si",
             "-K",
             "-",
@@ -50,6 +54,8 @@ def fetch(path, expected):
     if int(status.split()[1]) != expected:
         raise RuntimeError(f"Expected HTTP {expected}")
     headers, _, body = data.partition(b"\r\n\r\n")
+    if expected == 200:
+        print(agent, len(body), "bytes", round((time.monotonic() - start) * 1000), "ms")
     return BytesParser().parsebytes(headers), body
 
 
@@ -79,6 +85,26 @@ def check(host):
             or profile.hostname != settings()["ENTRY_V6"]
         ):
             raise ValueError("Expected one IPv6 profile")
+        for agent in (
+            "HiddifyNext/2",
+            "Karing/1",
+            "Clash-Verge/2",
+            "FlClash/1",
+            "ClashMetaForAndroid/2",
+            "mihomo",
+        ):
+            path = url.path if agent != "mihomo" else url.path + "?format=clash"
+            meta, payload = fetch(path, 200, agent if agent != "mihomo" else "Custom")
+            if meta.get("Routing") or "no-store" not in meta.get("Cache-Control", ""):
+                raise ValueError("Unexpected client headers")
+            if agent.startswith("Hiddify"):
+                if payload != body:
+                    raise ValueError("Unexpected Hiddify subscription")
+            elif profile.username.encode() not in payload or not payload.endswith(
+                "MATCH,Основной\n".encode()
+            ):
+                raise ValueError("Unexpected YAML profile")
+        fetch(url.path + ".yaml", 404)
         with tempfile.NamedTemporaryFile(dir=PROFILES, suffix=".tmp", mode="w") as f:
             f.write(content)
             f.flush()
@@ -94,6 +120,7 @@ def check(host):
     finally:
         request(host, "revoke", key=key)
     fetch(url.path, 404)
+    fetch(url.path, 404, "Karing")
     print("Subscription, connection and revocation verified.")
 
 

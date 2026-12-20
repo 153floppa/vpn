@@ -11,7 +11,7 @@ import tempfile
 import unicodedata
 import uuid
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 LOCK = Path("/var/lib/vpn-release/config.lock")
 TOTALS = Path("/var/lib/vpn-usage/totals.json")
@@ -78,15 +78,61 @@ def profile_path(client):
     return PROFILES / token
 
 
-def publish(site, inbound, client):
-    path = profile_path(client)
-    payload = base64.b64encode(link(site, inbound, client).encode())
+def clash_profile(uri):
+    endpoint = urlsplit(uri)
+    params = parse_qs(endpoint.query)
+    config = Path(__file__).with_name("happ.json")
+    if not config.exists():
+        config = Path(__file__).resolve().parents[1] / "config/happ.json"
+    policy = json.loads(config.read_bytes())
+    proxy = {
+        "name": "Основной",
+        "type": "vless",
+        "server": endpoint.hostname,
+        "port": endpoint.port,
+        "uuid": endpoint.username,
+        "tls": True,
+        "network": params["type"][0],
+        "udp": True,
+        "flow": params["flow"][0],
+        "servername": params["sni"][0],
+        "client-fingerprint": params["fp"][0],
+        "reality-opts": {"public-key": params["pbk"][0], "short-id": params["sid"][0]},
+    }
+    rules = []
+    kinds = {"domain": "DOMAIN-SUFFIX", "geosite": "GEOSITE", "geoip": "GEOIP"}
+    for entry in policy["DirectSites"] + policy["DirectIp"]:
+        kind, value = entry.split(":", 1)
+        rules.append(f"{kinds[kind]},{value},DIRECT")
+    rules.append("MATCH,Основной")
+    # JSON values are valid YAML and preserve strings such as numeric short IDs.
+    lines = [
+        "mode: rule",
+        "geodata-mode: true",
+        "geox-url:",
+        "  geoip: " + json.dumps(policy["Geoipurl"]),
+        "  geosite: " + json.dumps(policy["Geositeurl"]),
+        "proxies:",
+        "  - " + json.dumps(proxy, ensure_ascii=False),
+        "rules:",
+    ]
+    return ("\n".join(lines + ["  - " + rule for rule in rules]) + "\n").encode()
+
+
+def write_profile(path, payload):
     with tempfile.NamedTemporaryFile(dir=PROFILES, delete=False) as tmp:
         tmp.write(payload)
         tmp.flush()
         os.fchmod(tmp.fileno(), 0o640)
         os.fsync(tmp.fileno())
     os.replace(tmp.name, path)
+
+
+def publish(site, inbound, client):
+    path = profile_path(client)
+    uri = link(site, inbound, client)
+    write_profile(path.with_suffix(".yaml"), clash_profile(uri))
+    write_profile(path, base64.b64encode(uri.encode()))
     return f"https://{site['SERVER_NAME']}/s/{path.name}"
 
 
@@ -194,6 +240,7 @@ class Store:
             return {"key": key}
         if op == "revoke":
             run("/usr/bin/python3", "/usr/local/sbin/usage.py", "--quiet")
+            profile_path(client).with_suffix(".yaml").unlink(missing_ok=True)
             profile_path(client).unlink(missing_ok=True)
             self.clients.remove(client)
             self.commit()

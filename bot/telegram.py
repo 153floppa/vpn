@@ -180,7 +180,7 @@ class Bot:
                     self.card(
                         result["key"],
                         note=(
-                            "Ключ создан. Нажмите «Подписка» для импорта в Happ.\n\n"
+                            "Ключ создан. Нажмите «Подписка» для импорта.\n\n"
                             if op == "create"
                             else "Название изменено.\n\n"
                         ),
@@ -255,7 +255,7 @@ class Bot:
                 chat_id=self.owner,
                 protect_content=True,
                 parse_mode="HTML",
-                caption=f"<b>Dmitr_kalita</b>\n\n<code>{html.escape(uri)}</code>\n\nДобавьте ссылку в Happ. Не публикуйте её.",
+                caption=f"<b>Dmitr_kalita</b>\n\n<code>{html.escape(uri)}</code>\n\nДобавьте ссылку в приложение. Не публикуйте её.",
                 reply_markup={
                     "inline_keyboard": [
                         [

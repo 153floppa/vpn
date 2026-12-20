@@ -19,18 +19,37 @@
  }
  handle @profile {
   root * /var/lib/vpn-profiles
-  rewrite * /{re.token.1}
+  vars key {re.token.1}
+  @yaml expression `{query.format} == 'clash' || ({query.format} != 'vless' && !{http.request.header.User-Agent}.matches('(?i)(happ|hiddify)') && {http.request.header.User-Agent}.matches('(?i)(clash|mihomo|karing|cmfa)'))`
+  @hiddify header_regexp User-Agent (?i)hiddify
   header {
    Cache-Control "private, no-store"
    Referrer-Policy no-referrer
    X-Content-Type-Options nosniff
-   Content-Type "text/plain; charset=utf-8"
+   Vary User-Agent
    Profile-Title Dmitr_kalita
    Profile-Web-Page-Url https://github.com/153floppa/vpn
    Profile-Update-Interval 12
-   Routing "{{HAPP_ROUTING}}"
   }
-  file_server
+  handle @yaml {
+   header Content-Type "application/yaml; charset=utf-8"
+   header Content-Disposition "attachment; filename=Dmitr_kalita.yaml"
+   rewrite * /{vars.key}.yaml
+   file_server
+  }
+  handle @hiddify {
+   header Content-Type "text/plain; charset=utf-8"
+   rewrite * /{vars.key}
+   file_server
+  }
+  handle {
+   header {
+    Content-Type "text/plain; charset=utf-8"
+    Routing "{{HAPP_ROUTING}}"
+   }
+   rewrite * /{vars.key}
+   file_server
+  }
  }
  handle {
   respond 404

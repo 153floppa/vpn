@@ -71,8 +71,8 @@
   },
   "dns": {
     "servers": [
-      "https+local://1.1.1.1/dns-query",
-      "https+local://1.0.0.1/dns-query"
+      {"address": "https+local://8.8.8.8/dns-query", "timeoutMs": 2000},
+      {"address": "https+local://1.1.1.1/dns-query", "timeoutMs": 3000}
     ],
     "queryStrategy": "UseIPv4"
   }

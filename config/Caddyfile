@@ -21,6 +21,7 @@
   root * /var/lib/vpn-profiles
   vars key {re.token.1}
   @yaml expression `{query.format} == 'clash' || ({query.format} != 'vless' && !{http.request.header.User-Agent}.matches('(?i)(happ|hiddify)') && {http.request.header.User-Agent}.matches('(?i)(clash|mihomo|karing|cmfa)'))`
+  @happ expression `{query.format} == 'happ' || ({query.format} != 'vless' && {http.request.header.User-Agent}.matches('(?i)happ'))`
   @hiddify header_regexp User-Agent (?i)hiddify
   header {
    Cache-Control "private, no-store"
@@ -35,6 +36,11 @@
    header Content-Type "application/yaml; charset=utf-8"
    header Content-Disposition "attachment; filename=Dmitr_kalita.yaml"
    rewrite * /{vars.key}.yaml
+   file_server
+  }
+  handle @happ {
+   header Content-Type "application/json; charset=utf-8"
+   rewrite * /{vars.key}.json
    file_server
   }
   handle @hiddify {

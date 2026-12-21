@@ -1,4 +1,5 @@
 import base64
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,13 +22,34 @@ class SubscriptionTests(unittest.TestCase):
             patch.object(manager, "PROFILES", Path(folder)),
             patch.object(manager, "link", return_value=URI),
         ):
-            site = {"SERVER_NAME": "example.org"}
+            site = {
+                "SERVER_NAME": "example.org",
+                "ENTRY_IP": "192.0.2.1",
+                "ENTRY_V6": "2001:db8::1",
+            }
             client = {"id": "example"}
             url = manager.publish(site, {}, client)
             path = manager.profile_path(client)
             self.assertEqual(url, f"https://example.org/s/{path.name}")
             self.assertRegex(path.name, r"^[0-9a-f]{64}$")
             self.assertEqual(base64.b64decode(path.read_bytes()), URI.encode())
+            full = path.with_suffix(".json")
+            self.assertEqual(full.stat().st_mode & 0o777, 0o640)
+            (profile,) = json.loads(full.read_bytes())
+            self.assertEqual(profile["remarks"], "Основной")
+            self.assertEqual(
+                profile["dns"]["servers"][0]["address"], "https://8.8.8.8/dns-query"
+            )
+            self.assertEqual(
+                profile["dns"]["servers"][1]["address"], "https://1.1.1.1/dns-query"
+            )
+            self.assertEqual(profile["routing"]["rules"][0]["outboundTag"], "vpn")
+            self.assertEqual(profile["routing"]["rules"][-1]["ip"], ["geoip:ru"])
+            self.assertEqual(profile["outbounds"][0]["protocol"], "vless")
+            self.assertEqual(
+                profile["outbounds"][0]["streamSettings"]["sockopt"]["domainStrategy"],
+                "ForceIP",
+            )
             yaml = path.with_suffix(".yaml")
             self.assertEqual(yaml.stat().st_mode & 0o777, 0o640)
             data = yaml.read_text()

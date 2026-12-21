@@ -16,6 +16,7 @@ from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from check_happ import check_profile
 from release import happ_header
 from siteconfig import CONFIG, PROFILES, settings
 
@@ -61,7 +62,7 @@ def fetch(path, expected, agent="Happ"):
     return BytesParser().parsebytes(headers), body
 
 
-def check(host):
+def check(host, failures=False):
     site = settings()
     addresses = {
         ip_address(info[4][0])
@@ -81,7 +82,17 @@ def check(host):
             or not re.fullmatch(r"/s/[a-f0-9]{64}", url.path)
         ):
             raise ValueError("Invalid subscription URL")
-        headers, body = fetch(url.path, 200)
+        meta, payload = fetch(url.path, 200)
+        if meta.get_content_type() != "application/json" or meta.get("Routing"):
+            raise ValueError("Invalid Happ format")
+        (config,) = json.loads(payload)
+        if config["dns"]["hosts"].get("full:" + site["ENTRY_HOST"]) != [
+            site["ENTRY_IP"],
+            site["ENTRY_V6"],
+        ]:
+            raise ValueError("Invalid entry fallback")
+        check_profile(payload, failures)
+        headers, body = fetch(url.path + "?format=vless", 200)
         if (
             headers.get("Routing") != happ_header((CONFIG / "happ.json").read_bytes())
             or headers.get("Profile-Title") != "Dmitr_kalita"
@@ -118,6 +129,7 @@ def check(host):
             ):
                 raise ValueError("Unexpected YAML profile")
         fetch(url.path + ".yaml", 404)
+        fetch(url.path + ".json", 404)
         with tempfile.NamedTemporaryFile(dir=PROFILES, suffix=".tmp", mode="w") as f:
             f.write(content)
             f.flush()
@@ -134,10 +146,17 @@ def check(host):
         request(host, "revoke", key=key)
     fetch(url.path, 404)
     fetch(url.path, 404, "Karing")
+    fetch(url.path, 404, "Hiddify")
     print("Subscription, connection and revocation verified.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="SSH alias of the exit node")
-    check(parser.parse_args().host)
+    parser.add_argument(
+        "--failures",
+        action="store_true",
+        help="Simulate DNS and single-stack failures on a dual-stack test network",
+    )
+    args = parser.parse_args()
+    check(args.host, args.failures)

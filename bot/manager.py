@@ -78,13 +78,106 @@ def profile_path(client):
     return PROFILES / token
 
 
-def clash_profile(uri):
-    endpoint = urlsplit(uri)
-    params = parse_qs(endpoint.query)
+def routing_policy():
     config = Path(__file__).with_name("happ.json")
     if not config.exists():
         config = Path(__file__).resolve().parents[1] / "config/happ.json"
-    policy = json.loads(config.read_bytes())
+    return json.loads(config.read_bytes())
+
+
+def happ_profile(uri, site):
+    endpoint = urlsplit(uri)
+    q = parse_qs(endpoint.query)
+    policy = routing_policy()
+    # Resolve the VPN endpoint locally, before encrypted DNS can use the tunnel.
+    dns = {
+        "hosts": {"full:" + endpoint.hostname: [site["ENTRY_IP"], site["ENTRY_V6"]]},
+        "servers": [
+            {"address": "https://8.8.8.8/dns-query", "timeoutMs": 2000},
+            {"address": "https://1.1.1.1/dns-query", "timeoutMs": 3000},
+        ],
+        "tag": "resolver",
+    }
+    vpn = {
+        "tag": "vpn",
+        "protocol": "vless",
+        "settings": {
+            "vnext": [
+                {
+                    "address": endpoint.hostname,
+                    "port": endpoint.port,
+                    "users": [
+                        {
+                            "id": endpoint.username,
+                            "encryption": "none",
+                            "flow": q["flow"][0],
+                        }
+                    ],
+                }
+            ]
+        },
+        "streamSettings": {
+            "network": "tcp",
+            "security": "reality",
+            "realitySettings": {
+                "serverName": q["sni"][0],
+                "fingerprint": q["fp"][0],
+                "publicKey": q["pbk"][0],
+                "shortId": q["sid"][0],
+            },
+            "sockopt": {
+                "domainStrategy": "ForceIP",
+                "happyEyeballs": {
+                    "tryDelayMs": 250,
+                    "prioritizeIPv6": True,
+                    "interleave": 1,
+                    "maxConcurrentTry": 2,
+                },
+            },
+        },
+    }
+    rules = [
+        {"type": "field", "inboundTag": ["resolver"], "outboundTag": "vpn"},
+        {"type": "field", "port": 53, "network": "tcp,udp", "outboundTag": "dns-out"},
+        {"type": "field", "domain": policy["DirectSites"], "outboundTag": "direct"},
+        {"type": "field", "ip": policy["DirectIp"], "outboundTag": "direct"},
+    ]
+    profile = {
+        "remarks": "Основной",
+        "log": {"loglevel": "none"},
+        "dns": dns,
+        "inbounds": [
+            {
+                "tag": "socks",
+                "listen": "127.0.0.1",
+                "port": 10808,
+                "protocol": "socks",
+                "settings": {"udp": True, "auth": "noauth"},
+                "sniffing": {
+                    "enabled": True,
+                    "destOverride": ["http", "tls", "quic"],
+                    "routeOnly": True,
+                },
+            }
+        ],
+        "outbounds": [
+            vpn,
+            {
+                "tag": "direct",
+                "protocol": "freedom",
+                "settings": {"domainStrategy": "UseIP"},
+            },
+            {"tag": "dns-out", "protocol": "dns", "settings": {"nonIPQuery": "drop"}},
+        ],
+        "routing": {"domainStrategy": policy["DomainStrategy"], "rules": rules},
+    }
+    return json.dumps([profile], ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def clash_profile(uri):
+    endpoint = urlsplit(uri)
+    params = parse_qs(endpoint.query)
+    policy = routing_policy()
     proxy = {
         "name": "Основной",
         "type": "vless",
@@ -131,6 +224,7 @@ def write_profile(path, payload):
 def publish(site, inbound, client):
     path = profile_path(client)
     uri = link(site, inbound, client)
+    write_profile(path.with_suffix(".json"), happ_profile(uri, site))
     write_profile(path.with_suffix(".yaml"), clash_profile(uri))
     write_profile(path, base64.b64encode(uri.encode()))
     return f"https://{site['SERVER_NAME']}/s/{path.name}"
@@ -240,6 +334,7 @@ class Store:
             return {"key": key}
         if op == "revoke":
             run("/usr/bin/python3", "/usr/local/sbin/usage.py", "--quiet")
+            profile_path(client).with_suffix(".json").unlink(missing_ok=True)
             profile_path(client).with_suffix(".yaml").unlink(missing_ok=True)
             profile_path(client).unlink(missing_ok=True)
             self.clients.remove(client)

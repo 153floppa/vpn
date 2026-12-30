@@ -1,0 +1,17 @@
+[Unit]
+Description=Sample counters of explicitly marked VPN test identities
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/vpn-bot/manager.py --sample
+TimeoutStartSec=25
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/vpn-usage
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+LimitCORE=0

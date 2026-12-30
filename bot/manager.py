@@ -10,10 +10,18 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
+
+if __package__:
+    from . import diagnostics as diag
+else:
+    # Python -I excludes the root-owned installation directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import diagnostics as diag
 
 LOCK = Path("/var/lib/vpn-release/config.lock")
 TOTALS = Path("/var/lib/vpn-usage/totals.json")
@@ -77,7 +85,7 @@ PROFILES = Path("/var/lib/vpn-profiles")
 
 def profile_path(client):
     token = hashlib.sha256(("happ:v1:" + client["id"]).encode()).hexdigest()
-    return PROFILES / token
+    return PROFILES / (token + ("-test" if diag.is_test(client) else ""))
 
 
 def routing_policy():
@@ -184,11 +192,20 @@ def happ_profile(uri, site):
         relay = {
             "tag": "relay",
             "protocol": "vless",
-            "settings": {"vnext": [{
-                "address": address,
-                "port": 443,
-                "users": [{"id": str(uuid.UUID(site["BACKUP_ID"])), "encryption": "none"}],
-            }]},
+            "settings": {
+                "vnext": [
+                    {
+                        "address": address,
+                        "port": 443,
+                        "users": [
+                            {
+                                "id": str(uuid.UUID(site["BACKUP_ID"])),
+                                "encryption": "none",
+                            }
+                        ],
+                    }
+                ]
+            },
             "streamSettings": {
                 "network": "grpc",
                 "grpcSettings": {"serviceName": "relay"},
@@ -201,10 +218,14 @@ def happ_profile(uri, site):
         profile["routing"]["domainStrategy"] = "IPOnDemand"
         rules[0] = {"type": "field", "inboundTag": ["resolver"], "balancerTag": "entry"}
         rules.append({"type": "field", "network": "tcp,udp", "balancerTag": "entry"})
-        profile["routing"]["balancers"] = [{
-            "tag": "entry", "selector": ["backup"], "fallbackTag": "vpn",
-            "strategy": {"type": "leastPing"},
-        }]
+        profile["routing"]["balancers"] = [
+            {
+                "tag": "entry",
+                "selector": ["backup"],
+                "fallbackTag": "vpn",
+                "strategy": {"type": "leastPing"},
+            }
+        ]
         profile["observatory"] = {
             "subjectSelector": ["backup"],
             "probeURL": "https://www.gstatic.com/generate_204",
@@ -260,11 +281,25 @@ def write_profile(path, payload):
     os.replace(tmp.name, path)
 
 
-def publish(site, inbound, client):
+def publish(site, inbound, client, relay=None):
     path = profile_path(client)
     uri = link(site, inbound, client)
-    write_profile(path.with_suffix(".json"), happ_profile(uri, site))
-    write_profile(path.with_suffix(".yaml"), clash_profile(uri))
+    payload = happ_profile(uri, site)
+    yaml = clash_profile(uri)
+    if diag.is_test(client):
+        if not relay or relay["email"] != diag.counters(client)[1]:
+            raise Invalid("Не найден второй маршрут тестового ключа.")
+        (profile,) = json.loads(payload)
+        profile["remarks"] = diag.TITLE
+        route = next(o for o in profile["outbounds"] if o["tag"] == "backup")
+        route["settings"]["vnext"][0]["users"][0]["id"] = relay["id"]
+        payload = json.dumps(
+            [profile], ensure_ascii=False, separators=(",", ":")
+        ).encode()
+        uri = uri.partition("#")[0] + "#" + quote(diag.TITLE)
+        yaml = yaml.replace("Основной".encode(), diag.TITLE.encode())
+    write_profile(path.with_suffix(".json"), payload)
+    write_profile(path.with_suffix(".yaml"), yaml)
     write_profile(path, base64.b64encode(uri.encode()))
     return f"https://{site['SERVER_NAME']}/s/{path.name}"
 
@@ -287,7 +322,8 @@ class Store:
         self.tag = "-tag=" + self.inbound["tag"]
 
     def name(self, c):
-        return self.names.get(ref(c), c["email"])
+        name = self.names.get(ref(c), c["email"])
+        return f"{diag.TITLE} · {name}" if diag.is_test(c) else name
 
     def live(self):
         data = json.loads(run(self.binary, "api", "inbounduser", self.api, self.tag))
@@ -337,34 +373,77 @@ class Store:
 
     def request(self, r):
         op = r["op"]
-        client = next((c for c in self.clients if ref(c) == r.get("key")), None)
+        visible = [c for c in self.clients if not diag.is_relay(c)]
+        client = next((c for c in visible if ref(c) == r.get("key")), None)
+        relay = None
+        if client and diag.is_test(client):
+            relay = next(
+                (c for c in self.clients if c["email"] == diag.counters(client)[1]),
+                None,
+            )
+        if op in ("diagnostics", "mark"):
+            if not client or not diag.is_test(client):
+                raise Invalid("Диагностика доступна только для тестового ключа.")
+            now = int(time.time())
+            if op == "mark":
+                network = r.get("network")
+                if network not in diag.NETWORKS:
+                    raise Invalid("Выберите сеть.")
+                diag.append(client, {"t": now, "mark": network})
+            return diag.summary(diag.read(client, now, hours=1))
         if op == "snapshot":
             self.sync()
             run("/usr/bin/python3", "/usr/local/sbin/usage.py", "--quiet")
             rows = json.loads(TOTALS.read_bytes())["months"]
             return {
                 "keys": [
-                    {"key": ref(c), "name": self.name(c), "counter": c["email"]}
-                    for c in self.clients
+                    {
+                        "key": ref(c),
+                        "name": self.name(c),
+                        "counter": c["email"],
+                        **(
+                            {"test": True, "second": diag.counters(c)[1]}
+                            if diag.is_test(c)
+                            else {}
+                        ),
+                    }
+                    for c in visible
                 ],
                 "months": rows,
             }
+        testing = op == "create_test"
+        if testing:
+            if not self.site.get("BACKUP_IP"):
+                raise Invalid("Сначала настройте ретранслятор.")
+            op = "create"
+            client = None
         if op != "create" and not client:
             raise Invalid("Ключ уже отозван или не найден.")
         if op in ("create", "rename"):
             name = label(r["name"])
+            title = (
+                f"{diag.TITLE} · {name}"
+                if testing or (client and diag.is_test(client))
+                else name
+            )
             if any(
-                self.name(c).casefold() == name.casefold() and c is not client
-                for c in self.clients
+                self.name(c).casefold() == title.casefold() and c is not client
+                for c in visible
             ):
                 raise Invalid("Название занято. Введите другое.")
             if op == "create":
                 client = {
                     "id": str(uuid.uuid4()),
-                    "email": "k" + uuid.uuid4().hex,
+                    "email": ("test-" if testing else "k") + uuid.uuid4().hex,
                     "flow": "xtls-rprx-vision",
                 }
                 self.clients.append(client)
+                if testing:
+                    self.clients.append(
+                        dict(
+                            client, id=str(uuid.uuid4()), email=diag.counters(client)[1]
+                        )
+                    )
             key = ref(client)
             self.names[key] = name
             save(self.names_file, self.names)
@@ -377,17 +456,29 @@ class Store:
             profile_path(client).with_suffix(".yaml").unlink(missing_ok=True)
             profile_path(client).unlink(missing_ok=True)
             self.clients.remove(client)
+            if relay:
+                self.clients.remove(relay)
             self.commit()
+            if diag.is_test(client):
+                diag.purge(client)
             self.names.pop(ref(client), None)
             save(self.names_file, self.names)
             return {}
         if op == "subscription":
-            return {"uri": publish(self.site, self.inbound, client)}
+            return {
+                "uri": publish(self.site, self.inbound, client, relay),
+                "test": diag.is_test(client),
+            }
         raise Invalid("Неизвестная команда.")
 
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.argv[1:] == ["--sample"]:
+        with LOCK.open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            diag.sample(Store(json.loads(SITE.read_bytes())), run)
+        sys.exit(0)
     try:
         req = json.loads(sys.stdin.buffer.readline(2048))
         with LOCK.open("rb") as lock:

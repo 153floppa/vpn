@@ -59,13 +59,67 @@ def report(months, counter=None):
         up = down = 0
         for rows in history:
             for key, counts in rows.items():
-                if counter is None or counter == key:
+                if (
+                    counter is None
+                    or counter == key
+                    or (isinstance(counter, tuple) and key in counter)
+                ):
                     up += counts.get("uplink", 0)
                     down += counts.get("downlink", 0)
         parts.append(
             f"<b>{title}</b> · {size(up + down)}\n↓ Получено {size(down)}\n↑ Отправлено {size(up)}"
         )
     return "\n\n".join(parts)
+
+
+def diagnostic_report(data):
+    def stamp(ts):
+        return datetime.fromtimestamp(ts, UTC).strftime("%H:%M:%S") if ts else "—"
+
+    networks = {
+        "wifi": "Wi-Fi",
+        "mobile": "Мобильная сеть",
+        "unknown": "Сеть не указана",
+    }
+    lines = [
+        "<b>Тестовый · последний час · UTC</b>",
+        f"Замеров {data['samples']} · последний {stamp(data['last'])}",
+        f"Трафик в последний раз {stamp(data['active'])}",
+    ]
+    for name, r in zip(("Прямой вход", "Через b1"), data["routes"]):
+        lines.extend(
+            [
+                "",
+                f"<b>{name}</b> · {r['active']} с активности",
+                f"↓ {size(r['down'])}  ↑ {size(r['up'])}",
+                f"Макс. средняя за интервал ↓ {r['peak']} Мбит/с",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            f"Интервалы с отправкой без загрузки · {data['one_way']}",
+            f"Пропуски · {data['gaps']}   Ошибки замера · {data['errors']}",
+            f"Сбросы счётчиков · {data['resets']}",
+        ]
+    )
+    if data["recent"]:
+        lines.extend(["", "<b>Последние интервалы ↓ / ↑</b>"])
+        for t, u, d, ru, rd in data["recent"]:
+            routes = " + ".join(n for n, b in (("прямой", u + d), ("b1", ru + rd)) if b)
+            lines.append(f"{stamp(t)} {routes} · {size(d + rd)} / {size(u + ru)}")
+    if data["markers"]:
+        lines.extend(["", "<b>Отметки сбоев</b>"])
+        lines.extend(
+            f"{stamp(m['t'])} · {networks[m['mark']]}" for m in data["markers"]
+        )
+    lines.extend(
+        [
+            "",
+            "Служебные проверки тоже дают трафик. Отсутствие байтов само по себе не доказывает обрыв.",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def keyboard(rows):
@@ -80,6 +134,7 @@ def keyboard(rows):
 HOME = [("‹ Главное меню", "home")]
 MENU = [
     [("Создать ключ", "new")],
+    [("Создать тестовый профиль", "test")],
     [("Мои ключи", "list:0"), ("Общий расход", "total")],
 ]
 PAGE = 8
@@ -145,10 +200,17 @@ class Bot:
         if not c:
             raise Notice("Ключ уже отозван или не найден.")
         title = html.escape(c["name"])
+        counter = (c["counter"], c["second"]) if c.get("test") else c["counter"]
+        extra = (
+            [[("Диагностика", "diag:" + key), ("Сейчас сбой", "issue:" + key)]]
+            if c.get("test")
+            else []
+        )
         self.show(
-            note + f"<b>{title}</b>\n\n" + report(data["months"], c["counter"]),
+            note + f"<b>{title}</b>\n\n" + report(data["months"], counter),
             [
                 [("Подписка", "sub:" + key)],
+                *extra,
                 [("Переименовать", "rename:" + key), ("Обновить", "card:" + key)],
                 [("Отозвать ключ", "ask:" + key)],
                 [("‹ К списку", "list:0"), ("Меню", "home")],
@@ -181,20 +243,55 @@ class Bot:
                         result["key"],
                         note=(
                             "Ключ создан. Нажмите «Подписка» для импорта.\n\n"
-                            if op == "create"
+                            if op in ("create", "create_test")
                             else "Название изменено.\n\n"
                         ),
                     )
                     return
-            action = {"/new": "new", "/keys": "list", "/stats": "total"}.get(
-                text.split()[0], "home"
-            )
+            action = {
+                "/new": "new",
+                "/test": "test",
+                "/keys": "list",
+                "/stats": "total",
+            }.get(text.split()[0], "home")
             key = "0"
         self.pending = None
         confirm = self.confirm
         self.confirm = None
         if action == "home":
             self.home(mid)
+        elif action == "test":
+            self.pending = ("create_test", "", time.monotonic() + 300)
+            self.show(
+                "<b>Тестовый профиль</b>\n\nТолько для вашего устройства. Раз в 15 секунд сервер записывает объёмы по маршрутам, состояние счётчиков и нагрузку. Подробности хранятся 72 часа. Сайты и содержимое запросов в отчёт не попадают.\n\nОтправьте название устройства, до 40 символов.",
+                [[("Отмена", "home")]],
+                mid,
+            )
+        elif action == "issue":
+            self.show(
+                "<b>Сейчас сбой</b>\nВыберите сеть. Время отметки фиксируется при выборе.",
+                [
+                    [("Wi-Fi", "wifi:" + key), ("Мобильная", "mobile:" + key)],
+                    [("Не знаю", "unknown:" + key)],
+                    [("Назад", "card:" + key)],
+                ],
+                mid,
+            )
+        elif action in ("diag", "wifi", "mobile", "unknown"):
+            data = (
+                manager("diagnostics", key=key)
+                if action == "diag"
+                else manager("mark", key=key, network=action)
+            )
+            note = "" if action == "diag" else "Сбой отмечен.\n\n"
+            self.show(
+                note + diagnostic_report(data),
+                [
+                    [("Обновить", "diag:" + key), ("Сейчас сбой", "issue:" + key)],
+                    [("К ключу", "card:" + key)],
+                ],
+                mid,
+            )
         elif action in ("new", "rename"):
             self.pending = (
                 "create" if action == "new" else "rename",
@@ -242,7 +339,13 @@ class Bot:
                 mid,
             )
         elif action in ("sub", "v4", "v6"):
-            uri = manager("subscription", key=key)["uri"]
+            subscription = manager("subscription", key=key)
+            uri = subscription["uri"]
+            title = (
+                "Dmitr_kalita · Тестовый"
+                if subscription.get("test")
+                else "Dmitr_kalita"
+            )
             qr = subprocess.check_output(
                 ["qrencode", "-o", "-", "-s", "8"],
                 input=uri.encode(),
@@ -255,7 +358,7 @@ class Bot:
                 chat_id=self.owner,
                 protect_content=True,
                 parse_mode="HTML",
-                caption=f"<b>Dmitr_kalita</b>\n\n<code>{html.escape(uri)}</code>\n\nДобавьте ссылку в приложение. Не публикуйте её.",
+                caption=f"<b>{title}</b>\n\n<code>{html.escape(uri)}</code>\n\nДобавьте ссылку в приложение. Не публикуйте её.",
                 reply_markup={
                     "inline_keyboard": [
                         [
@@ -340,6 +443,7 @@ if __name__ == "__main__":
             for k, v in [
                 ("start", "Главное меню"),
                 ("new", "Создать ключ"),
+                ("test", "Создать тестовый профиль"),
                 ("keys", "Мои ключи"),
                 ("stats", "Общий расход"),
                 ("cancel", "Отмена"),

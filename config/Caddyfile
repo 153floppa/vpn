@@ -15,7 +15,7 @@
  }
  @profile {
   method GET HEAD
-  path_regexp token ^/s/([0-9a-f]{64})$
+  path_regexp token ^/s/([0-9a-f]{64}(-test)?)$
  }
  handle @profile {
   root * /var/lib/vpn-profiles
@@ -23,12 +23,15 @@
   @yaml expression `{query.format} == 'clash' || ({query.format} != 'vless' && !{http.request.header.User-Agent}.matches('(?i)(happ|hiddify)') && {http.request.header.User-Agent}.matches('(?i)(clash|mihomo|karing|cmfa)'))`
   @happ expression `{query.format} == 'happ' || ({query.format} != 'vless' && {http.request.header.User-Agent}.matches('(?i)happ'))`
   @hiddify header_regexp User-Agent (?i)hiddify
+  @test path /s/*-test
+  @normal not path /s/*-test
+  header @test Profile-Title "Dmitr_kalita TEST"
+  header @normal Profile-Title Dmitr_kalita
   header {
    Cache-Control "private, no-store"
    Referrer-Policy no-referrer
    X-Content-Type-Options nosniff
    Vary User-Agent
-   Profile-Title Dmitr_kalita
    Profile-Web-Page-Url https://github.com/153floppa/vpn
    Profile-Update-Interval 12
   }

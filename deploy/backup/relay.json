@@ -1,0 +1,15 @@
+{
+  "log": {"access": "none", "error": "none", "loglevel": "none"},
+  "inbounds": [{
+    "listen": "127.0.0.1",
+    "port": 19843,
+    "protocol": "vless",
+    "settings": {"clients": [{"id": "{{BACKUP_ID}}"}], "decryption": "none"},
+    "streamSettings": {"network": "grpc", "grpcSettings": {"serviceName": "relay"}}
+  }],
+  "routing": {"rules": [{"type": "field", "network": "udp", "outboundTag": "deny"}]},
+  "outbounds": [
+    {"protocol": "freedom", "settings": {"redirect": "{{EXIT_IP}}:443"}},
+    {"protocol": "blackhole", "tag": "deny"}
+  ]
+}

@@ -1,8 +1,10 @@
 """One local, socket-activated request. No Telegram credentials or network listener."""
 
 import base64
+import copy
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 import subprocess
@@ -171,6 +173,43 @@ def happ_profile(uri, site):
         ],
         "routing": {"domainStrategy": policy["DomainStrategy"], "rules": rules},
     }
+    if site.get("BACKUP_IP"):
+        address = str(ipaddress.IPv4Address(site["BACKUP_IP"]))
+        if address == site["ENTRY_IP"]:
+            raise ValueError("Backup must use a separate address")
+        backup = copy.deepcopy(vpn)
+        backup["tag"] = "backup"
+        backup["settings"]["vnext"][0].update(address=site["EXIT_IP"], port=443)
+        backup["streamSettings"]["sockopt"] = {"dialerProxy": "relay"}
+        relay = {
+            "tag": "relay",
+            "protocol": "vless",
+            "settings": {"vnext": [{
+                "address": address,
+                "port": 443,
+                "users": [{"id": str(uuid.UUID(site["BACKUP_ID"])), "encryption": "none"}],
+            }]},
+            "streamSettings": {
+                "network": "grpc",
+                "grpcSettings": {"serviceName": "relay"},
+                "security": "tls",
+                "tlsSettings": {"serverName": site["BACKUP_HOST"], "alpn": ["h2"]},
+            },
+        }
+        profile["outbounds"].extend([backup, relay])
+        # A catch-all rule would skip GeoIP with IPIfNonMatch.
+        profile["routing"]["domainStrategy"] = "IPOnDemand"
+        rules[0] = {"type": "field", "inboundTag": ["resolver"], "balancerTag": "entry"}
+        rules.append({"type": "field", "network": "tcp,udp", "balancerTag": "entry"})
+        profile["routing"]["balancers"] = [{
+            "tag": "entry", "selector": ["backup"], "fallbackTag": "vpn",
+            "strategy": {"type": "leastPing"},
+        }]
+        profile["observatory"] = {
+            "subjectSelector": ["backup"],
+            "probeURL": "https://www.gstatic.com/generate_204",
+            "probeInterval": "30s",
+        }
     return json.dumps([profile], ensure_ascii=False, separators=(",", ":")).encode()
 
 

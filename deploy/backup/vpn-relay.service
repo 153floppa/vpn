@@ -1,0 +1,19 @@
+[Unit]
+Description=Fixed destination VPN relay
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+LoadCredential=relay.json:/etc/vpn-relay.json
+ExecStart=/opt/vpn-relay/xray run -c ${CREDENTIALS_DIRECTORY}/relay.json
+Restart=on-failure
+RestartSec=3
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

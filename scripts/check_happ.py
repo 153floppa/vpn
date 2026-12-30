@@ -29,7 +29,17 @@ def check_profile(payload, failures=True):
         elif failure == "IPv6":
             addresses[1] = "::1"
             vpn["streamSettings"]["sockopt"]["happyEyeballs"]["prioritizeIPv6"] = True
+        relay = next((o for o in profile["outbounds"] if o["tag"] == "relay"), None)
+        if relay and failure in ("IPv4", "IPv6"):
+            # Force the dual-stack path so the relay cannot mask a failed test.
+            profile.pop("observatory")
+            profile["routing"].pop("balancers")
+            for rule in profile["routing"]["rules"]:
+                if rule.pop("balancerTag", None):
+                    rule["outboundTag"] = "vpn"
         if os.getenv("TEST_INTERFACE"):
+            if relay:
+                relay["streamSettings"]["sockopt"] = {"interface": os.environ["TEST_INTERFACE"]}
             vpn["streamSettings"]["sockopt"]["interface"] = os.environ["TEST_INTERFACE"]
         profile["inbounds"][0]["port"] = 18976
         profile["inbounds"].append(
